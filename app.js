@@ -60,8 +60,8 @@ async function saveDay(change) {
 
 /* ---------- Bugün ---------- */
 async function renderToday() {
-  const [day, meals, foods, meds, medlogs, settings] = await Promise.all([
-    getDay(state.date), DB.all('meals'), DB.all('foods'), DB.all('meds'), DB.all('medlogs'), DB.get('settings', 'main'),
+  const [day, meals, foods, meds, medlogs, settings, photos] = await Promise.all([
+    getDay(state.date), DB.all('meals'), DB.all('foods'), DB.all('meds'), DB.all('medlogs'), DB.get('settings', 'main'), DB.all('photos'),
   ]);
   const out = [];
   const today = isoDate(new Date());
@@ -70,6 +70,17 @@ async function renderToday() {
     h('button', { class: 'small', 'aria-label': 'Önceki gün', onclick: () => go(addDays(state.date, -1)) }, '‹'),
     h('strong', {}, state.date === today ? 'Bugün, ' + niceDate(state.date) : niceDate(state.date)),
     h('button', { class: 'small', 'aria-label': 'Sonraki gün', disabled: state.date >= today, onclick: () => go(addDays(state.date, 1)) }, '›')));
+
+  /* Günlük fotoğraf hatırlatması: seçili günde en az bir fotoğraf var mı. */
+  const shots = photos.filter(p => p.date === state.date);
+  out.push(h('div', { class: 'card row between' },
+    h('div', { class: 'grow' },
+      h('strong', {}, shots.length ? 'Fotoğraf çekildi ✓' : 'Fotoğraf henüz çekilmedi'),
+      h('div', { class: 'muted' }, shots.length
+        ? [...new Set(shots.map(p => p.region))].join(', ')
+        : 'Günde bir kez, krem sürmeden önce.')),
+    state.date === today ? h('button', { class: shots.length ? '' : 'primary', onclick: () => { state.tab = 'photos'; render(); window.scrollTo(0, 0); } },
+      shots.length ? 'Bir tane daha' : 'Fotoğraf çek') : null));
 
   const scale = (key, max, cls) => h('div', { class: 'scale ' + cls },
     Array.from({ length: max + 1 }, (_, i) => h('button', {
