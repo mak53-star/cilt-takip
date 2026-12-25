@@ -90,32 +90,50 @@ async function renderToday() {
   out.push(card('Kaşıntı (0 yok, 10 çok)', scale('itch', 10, '')));
   out.push(card('Döküntü (0 yok, 1 az, 2 orta, 3 yaygın)', scale('rash', 3, 'four')));
 
-  out.push(mealCard(meals, foods, settings));
-
   const active = meds.filter(m => (!m.start || m.start <= state.date) && (!m.end || m.end >= state.date));
   if (active.length) {
-    out.push(card('İlaç ve takviye', active.map(m => {
+    const taken = m => medlogs.some(l => l.id === `${state.date}|${m.id}`);
+    const setTaken = (m, on) => {
       const id = `${state.date}|${m.id}`;
-      return h('label', { class: 'check' },
-        h('input', { type: 'checkbox', checked: medlogs.some(l => l.id === id), onchange: async e => {
-          if (e.target.checked) await DB.put('medlogs', { id, date: state.date, medId: m.id });
-          else await DB.del('medlogs', id);
+      return on ? DB.put('medlogs', { id, date: state.date, medId: m.id }) : DB.del('medlogs', id);
+    };
+    out.push(card('İlaç ve takviye',
+      active.length > 1 && !active.every(taken) ? h('button', { class: 'primary', onclick: async () => {
+        for (const m of active) await setTaken(m, true);
+        await saveDay(() => {});
+        render();
+      } }, 'Hepsini aldım') : null,
+      active.map(m => h('label', { class: 'check' },
+        h('input', { type: 'checkbox', checked: taken(m), onchange: async e => {
+          await setTaken(m, e.target.checked);
           await saveDay(() => {});
+          render();
         } }),
-        h('span', {}, [m.name, m.dose, m.when].filter(Boolean).join(' · ')));
-    })));
+        h('span', {}, [m.name, m.dose, m.when].filter(Boolean).join(' · '))))));
   }
 
-  const num = (key, label, max, step) => h('label', { class: 'field grow' }, label,
-    h('input', { type: 'number', inputMode: 'decimal', min: 0, max, step, value: day[key] ?? '', onchange: async e => {
-      const v = e.target.value === '' ? null : Math.min(max, Math.max(0, Number(e.target.value)));
-      e.target.value = v ?? '';
-      await saveDay(d => { d[key] = v; });
-    } }));
+  out.push(mealCard(meals, foods, settings));
+
+  /* Uyku: ilk dokunuş 7 saat yazar, sonrakiler yarım saat değiştirir. */
+  const sleepStep = delta => async () => {
+    await saveDay(d => { d.sleep = d.sleep === null ? 7 : Math.min(24, Math.max(0, d.sleep + delta)); });
+    render();
+  };
+  const sleep = h('div', { class: 'row between' },
+    h('div', { class: 'grow' }, h('div', {}, 'Uyku'), h('div', { class: 'muted' }, day.sleep === null ? 'girilmedi' : `${String(day.sleep).replace('.', ',')} saat`)),
+    day.sleep === null ? null : h('button', { class: 'small', onclick: async () => { await saveDay(d => { d.sleep = null; }); render(); } }, 'Sil'),
+    h('button', { class: 'small', 'aria-label': 'Uyku azalt', onclick: sleepStep(-0.5) }, '−'),
+    h('button', { class: 'small', 'aria-label': 'Uyku artır', onclick: sleepStep(0.5) }, '+'));
+  /* Stres: seçili sayıya tekrar dokunmak kaydı siler. */
+  const stress = h('div', { class: 'scale' }, Array.from({ length: 11 }, (_, i) => h('button', {
+    class: day.stress === i ? 'on' : '', 'aria-label': 'Stres ' + i, 'aria-pressed': String(day.stress === i),
+    onclick: async () => { await saveDay(d => { d.stress = d.stress === i ? null : i; }); render(); },
+  }, String(i))));
   out.push(card('Diğer etkenler',
     Object.entries(FLAGS).map(([k, label]) => h('label', { class: 'check' },
       h('input', { type: 'checkbox', checked: !!day.flags[k], onchange: e => saveDay(d => { d.flags[k] = e.target.checked; }) }), label)),
-    h('div', { class: 'row' }, num('sleep', 'Uyku (saat)', 24, 0.5), num('stress', 'Stres (0-10)', 10, 1))));
+    sleep,
+    h('p', { class: 'muted' }, 'Stres (0 yok, 10 çok)'), stress));
   return out;
 }
 
@@ -377,6 +395,18 @@ async function start() {
   document.querySelector('nav').addEventListener('click', e => {
     const tab = e.target.dataset.tab;
     if (tab) { state.tab = tab; render(); window.scrollTo(0, 0); }
+  });
+  /* Uygulama açık kalıp gün değiştiyse, "bugün"e bakan ekran yeni güne geçer. Geçmiş bir gün seçiliyse dokunulmaz. */
+  let today = isoDate(new Date());
+  document.addEventListener('visibilitychange', () => {
+    const now = isoDate(new Date());
+    if (document.hidden || now === today) return;
+    const wasToday = state.date === today;
+    today = now;
+    if (!wasToday) return;
+    state.date = now;
+    state.lastTouch = 0;
+    if (state.tab === 'today') render();
   });
   navigator.storage?.persist?.();
   if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js');
