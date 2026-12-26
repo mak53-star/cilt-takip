@@ -28,6 +28,16 @@ const SEED = [
 ];
 const SEED_VERSION = 2;
 
+const RASH = ['Yok', 'Az', 'Orta', 'Yaygın'];
+/* Stres üç düğmeyle girilir; eski 0-10 kayıtları aynı aralıklara düşer. */
+const STRESS = [['Az', 2, '🙂'], ['Orta', 5, '😐'], ['Çok', 8, '😣']];
+const stressName = v => STRESS[v <= 3 ? 0 : v <= 6 ? 1 : 2][0];
+const ICONS = {
+  'Yumurta': '🥚', 'Taze lor peyniri': '🧀', 'Zeytin': '🫒', 'Ekmek': '🍞', 'Salatalık': '🥒', 'Zeytinyağı': '🫗', 'Ceviz': '🌰', 'Çay': '🫖',
+  'Domates': '🍅', 'Çorba': '🥣', 'Tavuk': '🍗', 'Kırmızı et': '🥩', 'Balık': '🐟', 'Sebze yemeği': '🥦', 'Kuru baklagil': '🫘', 'Pilav': '🍚',
+  'Makarna': '🍝', 'Salata': '🥗', 'Yoğurt': '🥛', 'Meyve': '🍎', 'Kahve': '☕', 'Bisküvi': '🍪', 'Çikolata': '🍫',
+};
+
 const view = document.getElementById('view');
 const state = { tab: 'today', date: isoDate(new Date()), meal: 'kahvalti', search: '', open: null, region: REGIONS[0], lastTouch: 0 };
 
@@ -86,14 +96,37 @@ async function renderToday() {
   const shots = photos.filter(p => p.date === state.date);
   const details = {};
 
-  const scale = (key, max, cls) => h('div', { class: 'scale ' + cls },
-    Array.from({ length: max + 1 }, (_, i) => h('button', {
-      class: day[key] === i ? 'on' : '', 'aria-pressed': String(day[key] === i),
-      onclick: async () => { await saveDay(d => { d[key] = i; }); openCard(null); },
-    }, String(i))));
-  details.itch = card('Kaşıntı (0 yok, 10 çok)', scale('itch', 10, ''));
-  details.rash = card('Döküntü (son 24 saatteki kabarıklık)', scale('rash', 3, 'four'),
-    h('p', { class: 'muted' }, '0 yok · 1 az (20\'den az) · 2 orta (20-50) · 3 yaygın (50\'den fazla ya da birleşmiş geniş alanlar)'));
+  const lastWeek = Array.from({ length: 7 }, (_, i) => addDays(state.date, i - 6));
+  const history = new Map((await DB.all('days')).map(d => [d.date, d]));
+  /* Kaşıntı ve döküntü ekranı: büyük puan, dünle fark, son 7 gün, sıradaki adım. */
+  const scoreScreen = ({ key, max, cls, color, title, word, cols, note, next, nextLabel }) => {
+    const value = day[key];
+    const before = history.get(addDays(state.date, -1))?.[key] ?? null;
+    const diff = value === null || before === null ? null : value - before;
+    const trend = diff === null ? null : diff === 0 ? 'dünle aynı' : `dünden ${Math.abs(diff)} ${diff > 0 ? 'fazla' : 'az'}`;
+    return h('div', {},
+      h('div', { class: 'hero ' + color }, h('div', {}, title), h('div', { class: 'big' }, value === null ? '–' : String(value)),
+        h('div', {}, value === null ? 'Aşağıdan seç' : [word(value), trend].filter(Boolean).join(' · '))),
+      h('div', { class: 'card' },
+        h('div', { class: 'scale ' + cls }, Array.from({ length: max + 1 }, (_, i) => h('button', {
+          class: value === i ? 'on' : '', 'aria-pressed': String(value === i),
+          onclick: async () => { await saveDay(d => { d[key] = i; }); render(); },
+        }, String(i)))),
+        note ? h('p', { class: 'muted' }, note) : null),
+      h('div', { class: 'card' }, h('div', { class: 'muted' }, 'Son 7 gün'),
+        h('div', { class: 'chart ' + color }, lastWeek.map(date => {
+          const v = history.get(date)?.[key] ?? null;
+          const bar = h('span', { class: date === state.date ? 'now' : '' });
+          bar.style.height = v === null ? '2px' : `${8 + v / max * 92}%`;
+          return h('div', {}, h('small', {}, v === null ? '' : String(v)), h('div', { class: 'track' }, bar), h('small', {}, String(Number(date.slice(8)))));
+        }))),
+      h('button', { class: 'primary wide', onclick: () => openCard(next) }, nextLabel));
+  };
+  details.itch = scoreScreen({ key: 'itch', max: 10, cls: 'four', color: 'coral', title: 'Kaşıntı (0 yok, 10 çok)',
+    word: v => v === 0 ? 'Yok' : v <= 3 ? 'Az' : v <= 6 ? 'Orta' : 'Çok', next: 'rash', nextLabel: 'Sıradaki: döküntü' });
+  details.rash = scoreScreen({ key: 'rash', max: 3, cls: 'four', color: 'pink', title: 'Döküntü (son 24 saatteki kabarıklık)',
+    word: v => RASH[v], note: '0 yok · 1 az (20\'den az) · 2 orta (20-50) · 3 yaygın (50\'den fazla ya da birleşmiş geniş alanlar)',
+    next: 'meal', nextLabel: 'Sıradaki: yemek' });
 
   const active = meds.filter(m => (!m.start || m.start <= state.date) && (!m.end || m.end >= state.date));
   let takenCount = 0;
@@ -122,26 +155,22 @@ async function renderToday() {
 
   details.meal = mealCard(meals, foods, settings);
 
-  /* Uyku: ilk dokunuş 7 saat yazar, sonrakiler yarım saat değiştirir. */
-  const sleepStep = delta => async () => {
-    await saveDay(d => { d.sleep = d.sleep === null ? 7 : Math.min(24, Math.max(0, d.sleep + delta)); });
-    render();
-  };
-  const sleep = h('div', { class: 'row between' },
-    h('div', { class: 'grow' }, h('div', {}, 'Uyku'), h('div', { class: 'muted' }, day.sleep === null ? 'girilmedi' : `${String(day.sleep).replace('.', ',')} saat`)),
-    day.sleep === null ? null : h('button', { class: 'small', onclick: async () => { await saveDay(d => { d.sleep = null; }); render(); } }, 'Sil'),
-    h('button', { class: 'small', 'aria-label': 'Uyku azalt', onclick: sleepStep(-0.5) }, '−'),
-    h('button', { class: 'small', 'aria-label': 'Uyku artır', onclick: sleepStep(0.5) }, '+'));
-  /* Stres: seçili sayıya tekrar dokunmak kaydı siler. */
-  const stress = h('div', { class: 'scale' }, Array.from({ length: 11 }, (_, i) => h('button', {
-    class: day.stress === i ? 'on' : '', 'aria-label': 'Stres ' + i, 'aria-pressed': String(day.stress === i),
-    onclick: async () => { await saveDay(d => { d.stress = d.stress === i ? null : i; }); render(); },
-  }, String(i))));
-  details.other = card('Uyku, stres ve diğer',
-    Object.entries(FLAGS).map(([k, label]) => h('label', { class: 'check' },
-      h('input', { type: 'checkbox', checked: !!day.flags[k], onchange: e => saveDay(d => { d.flags[k] = e.target.checked; }) }), label)),
-    sleep,
-    h('p', { class: 'muted' }, 'Stres (0 yok, 10 çok)'), stress);
+  details.other = h('div', {},
+    h('div', { class: 'hero purple' }, h('div', { class: 'title' }, 'Uyku, stres'), h('div', {}, 'Gece nasıldı?')),
+    h('div', { class: 'card' }, sleepWheel(day.sleep)),
+    h('div', { class: 'card' }, h('h2', {}, 'Stres'),
+      h('div', { class: 'moods' }, STRESS.map(([label, num, face]) => {
+        const on = day.stress !== null && stressName(day.stress) === label;
+        return h('button', { class: on ? 'on' : '', 'aria-pressed': String(on),
+          onclick: async () => { await saveDay(d => { d.stress = on ? null : num; }); render(); } },
+          h('span', { class: 'face', 'aria-hidden': 'true' }, face), label);
+      }))),
+    h('div', { class: 'card' }, h('h2', {}, 'Bugün başka?'),
+      h('div', { class: 'row' }, Object.entries(FLAGS).map(([k, label]) => h('button', {
+        class: 'pill' + (day.flags[k] ? ' on' : ''), 'aria-pressed': String(!!day.flags[k]),
+        onclick: async () => { await saveDay(d => { d.flags[k] = !d.flags[k]; }); render(); },
+      }, label)))),
+    h('button', { class: 'primary wide', onclick: () => openCard(null) }, 'Tamam'));
 
   /* Bir kart açıksa yalnız o görünür. */
   if (state.open && details[state.open]) {
@@ -153,7 +182,7 @@ async function renderToday() {
   const flagCount = Object.keys(FLAGS).filter(k => day.flags[k]).length;
   const other = [
     day.sleep === null ? null : `Uyku ${String(day.sleep).replace('.', ',')}`,
-    day.stress === null ? null : `Stres ${day.stress}`,
+    day.stress === null ? null : `Stres ${stressName(day.stress).toLocaleLowerCase('tr')}`,
     flagCount ? `${flagCount} etken` : null,
   ].filter(Boolean).join(' · ');
   const done = [day.itch !== null, day.rash !== null, eaten.length > 0, !!other, shots.length > 0];
@@ -181,6 +210,34 @@ async function renderToday() {
 }
 
 function openCard(name) { state.open = name; state.search = ''; render(); window.scrollTo(0, 0); }
+
+/* Dönen tekerlek. Yalnız kullanıcı dokunduysa kaydeder; ilk konumlandırma kayıt sayılmaz. */
+function sleepWheel(value) {
+  const ROW = 44;
+  const hours = Array.from({ length: 29 }, (_, i) => i / 2);
+  const text = v => String(v).replace('.', ',') + ' saat';
+  const label = h('div', { class: 'muted' }, value === null ? 'Uyku: girilmedi (kaydır ya da dokun)' : 'Uyku: ' + text(value));
+  let touched = false;
+  let timer = null;
+  let saved = value;
+  const save = async v => {
+    if (v === saved) return;
+    saved = v;
+    await saveDay(d => { d.sleep = v; });
+    label.textContent = v === null ? 'Uyku: girilmedi' : 'Uyku: ' + text(v);
+  };
+  const wheel = h('div', { class: 'wheel', 'aria-label': 'Uyku süresi' },
+    hours.map((v, i) => h('button', { onclick: () => { wheel.scrollTop = i * ROW; save(v); } }, text(v))));
+  for (const type of ['pointerdown', 'touchstart', 'wheel']) wheel.addEventListener(type, () => { touched = true; }, { passive: true });
+  wheel.addEventListener('scroll', () => {
+    if (!touched) return;
+    clearTimeout(timer);
+    timer = setTimeout(() => save(hours[Math.max(0, Math.min(hours.length - 1, Math.round(wheel.scrollTop / ROW)))]), 250);
+  });
+  setTimeout(() => { wheel.scrollTop = (value === null ? 14 : value * 2) * ROW; }, 0);
+  return h('div', {}, label, h('div', { class: 'wheelbox' }, wheel),
+    h('button', { class: 'small', onclick: async () => { touched = false; await save(null); } }, 'Uykuyu sil'));
+}
 
 function mealCard(meals, foods, settings) {
   const mealId = `${state.date}|${state.meal}`;
@@ -244,7 +301,8 @@ function mealCard(meals, foods, settings) {
     const shown = sorted.filter(f => q ? lower(f.name).includes(q) : inMeal(f));
     chips.replaceChildren(...shown.map(f => {
       const got = meal.items.find(i => i.name === f.name && i.unit === f.unit);
-      return h('button', { class: got ? 'on' : '', 'aria-pressed': String(!!got), onclick: () => pick(f) }, got ? `✓ ${f.name} (${got.qty})` : f.name);
+      return h('button', { class: got ? 'on' : '', 'aria-pressed': String(!!got), onclick: () => pick(f) },
+        h('span', { class: 'icon', 'aria-hidden': 'true' }, ICONS[f.name] || '🍴'), h('span', {}, got ? `✓ ${f.name} (${got.qty})` : f.name));
     }));
     if (q && !shown.length) chips.append(h('button', { onclick: () => {
       name.value = state.search.trim();
@@ -277,10 +335,15 @@ function mealCard(meals, foods, settings) {
     } }, 'Ekle'));
   showChips();
 
-  return card('Ne yedin?',
-    h('div', { class: 'scale four' }, Object.entries(MEALS).map(([k, label]) =>
-      h('button', { class: state.meal === k ? 'on' : '', onclick: () => { state.meal = k; state.search = ''; render(); } }, label))),
-    h('p', {}), quick, h('p', { class: 'muted' }, 'Yediklerine dokun (tekrar dokunmak miktarı artırır):'), search, chips, list, saveUsual, newFood);
+  const title = { kahvalti: 'Kahvaltı', ogle: 'Öğle yemeği', aksam: 'Akşam yemeği', ara: 'Atıştırma' }[state.meal];
+  return h('div', {},
+    h('div', { class: 'hero amber' }, h('div', { class: 'title' }, title),
+      h('div', {}, meal.items.length ? `${meal.items.length} besin seçildi` : 'Yediklerine dokun')),
+    h('div', { class: 'card' },
+      h('div', { class: 'scale four' }, Object.entries(MEALS).map(([k, label]) =>
+        h('button', { class: state.meal === k ? 'on' : '', onclick: () => { state.meal = k; state.search = ''; render(); } }, label))),
+      h('p', {}), quick, search, chips, h('div', { class: 'muted' }, 'Tekrar dokunmak miktarı artırır.'), list, saveUsual, newFood),
+    h('button', { class: 'primary wide', onclick: () => openCard(null) }, 'Tamam'));
 }
 
 /* ---------- Fotoğraf ---------- */
