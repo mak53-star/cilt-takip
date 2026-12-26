@@ -29,7 +29,7 @@ const SEED = [
 const SEED_VERSION = 2;
 
 const view = document.getElementById('view');
-const state = { tab: 'today', date: isoDate(new Date()), meal: 'kahvalti', search: '', region: REGIONS[0], lastTouch: 0 };
+const state = { tab: 'today', date: isoDate(new Date()), meal: 'kahvalti', search: '', open: null, region: REGIONS[0], lastTouch: 0 };
 
 /* ---------- yardımcılar ---------- */
 function h(tag, props, ...children) {
@@ -83,49 +83,44 @@ async function renderToday() {
     h('strong', {}, state.date === today ? 'Bugün, ' + niceDate(state.date) : niceDate(state.date)),
     h('button', { class: 'small', 'aria-label': 'Sonraki gün', disabled: state.date >= today, onclick: () => go(addDays(state.date, 1)) }, '›')));
 
-  /* Günlük fotoğraf hatırlatması: seçili günde en az bir fotoğraf var mı. */
   const shots = photos.filter(p => p.date === state.date);
-  out.push(h('div', { class: 'card row between' },
-    h('div', { class: 'grow' },
-      h('strong', {}, shots.length ? 'Fotoğraf çekildi ✓' : 'Fotoğraf henüz çekilmedi'),
-      h('div', { class: 'muted' }, shots.length
-        ? [...new Set(shots.map(p => p.region))].join(', ')
-        : 'Günde bir kez, krem sürmeden önce.')),
-    state.date === today ? h('button', { class: shots.length ? '' : 'primary', onclick: () => { state.tab = 'photos'; render(); window.scrollTo(0, 0); } },
-      shots.length ? 'Bir tane daha' : 'Fotoğraf çek') : null));
+  const details = {};
 
   const scale = (key, max, cls) => h('div', { class: 'scale ' + cls },
     Array.from({ length: max + 1 }, (_, i) => h('button', {
       class: day[key] === i ? 'on' : '', 'aria-pressed': String(day[key] === i),
-      onclick: async () => { await saveDay(d => { d[key] = i; }); render(); },
+      onclick: async () => { await saveDay(d => { d[key] = i; }); openCard(null); },
     }, String(i))));
-  out.push(card('Kaşıntı (0 yok, 10 çok)', scale('itch', 10, '')));
-  out.push(card('Döküntü (son 24 saatteki kabarıklık)', scale('rash', 3, 'four'),
-    h('p', { class: 'muted' }, '0 yok · 1 az (20\'den az) · 2 orta (20-50) · 3 yaygın (50\'den fazla ya da birleşmiş geniş alanlar)')));
+  details.itch = card('Kaşıntı (0 yok, 10 çok)', scale('itch', 10, ''));
+  details.rash = card('Döküntü (son 24 saatteki kabarıklık)', scale('rash', 3, 'four'),
+    h('p', { class: 'muted' }, '0 yok · 1 az (20\'den az) · 2 orta (20-50) · 3 yaygın (50\'den fazla ya da birleşmiş geniş alanlar)'));
 
   const active = meds.filter(m => (!m.start || m.start <= state.date) && (!m.end || m.end >= state.date));
+  let takenCount = 0;
+  let takeAll = null;
   if (active.length) {
     const taken = m => medlogs.some(l => l.id === `${state.date}|${m.id}`);
     const setTaken = (m, on) => {
       const id = `${state.date}|${m.id}`;
       return on ? DB.put('medlogs', { id, date: state.date, medId: m.id }) : DB.del('medlogs', id);
     };
-    out.push(card('İlaç ve takviye',
-      active.length > 1 && !active.every(taken) ? h('button', { class: 'primary', onclick: async () => {
-        for (const m of active) await setTaken(m, true);
-        await saveDay(() => {});
-        render();
-      } }, 'Hepsini aldım') : null,
+    takenCount = active.filter(taken).length;
+    if (active.length > 1 && takenCount < active.length) takeAll = h('button', { class: 'primary wide', onclick: async () => {
+      for (const m of active) await setTaken(m, true);
+      await saveDay(() => {});
+      render();
+    } }, 'İlaçların hepsini aldım');
+    details.meds = card('İlaç ve takviye',
       active.map(m => h('label', { class: 'check' },
         h('input', { type: 'checkbox', checked: taken(m), onchange: async e => {
           await setTaken(m, e.target.checked);
           await saveDay(() => {});
           render();
         } }),
-        h('span', {}, [m.name, m.dose, m.when].filter(Boolean).join(' · '))))));
+        h('span', {}, [m.name, m.dose, m.when].filter(Boolean).join(' · ')))));
   }
 
-  out.push(mealCard(meals, foods, settings));
+  details.meal = mealCard(meals, foods, settings);
 
   /* Uyku: ilk dokunuş 7 saat yazar, sonrakiler yarım saat değiştirir. */
   const sleepStep = delta => async () => {
@@ -142,13 +137,50 @@ async function renderToday() {
     class: day.stress === i ? 'on' : '', 'aria-label': 'Stres ' + i, 'aria-pressed': String(day.stress === i),
     onclick: async () => { await saveDay(d => { d.stress = d.stress === i ? null : i; }); render(); },
   }, String(i))));
-  out.push(card('Diğer etkenler',
+  details.other = card('Uyku, stres ve diğer',
     Object.entries(FLAGS).map(([k, label]) => h('label', { class: 'check' },
       h('input', { type: 'checkbox', checked: !!day.flags[k], onchange: e => saveDay(d => { d.flags[k] = e.target.checked; }) }), label)),
     sleep,
-    h('p', { class: 'muted' }, 'Stres (0 yok, 10 çok)'), stress));
+    h('p', { class: 'muted' }, 'Stres (0 yok, 10 çok)'), stress);
+
+  /* Bir kart açıksa yalnız o görünür. */
+  if (state.open && details[state.open]) {
+    out.push(h('button', { class: 'back', onclick: () => openCard(null) }, '‹ Özet'), details[state.open]);
+    return out;
+  }
+
+  const eaten = Object.entries(MEALS).filter(([k]) => meals.some(m => m.id === `${state.date}|${k}`)).map(([, label]) => label);
+  const flagCount = Object.keys(FLAGS).filter(k => day.flags[k]).length;
+  const other = [
+    day.sleep === null ? null : `Uyku ${String(day.sleep).replace('.', ',')}`,
+    day.stress === null ? null : `Stres ${day.stress}`,
+    flagCount ? `${flagCount} etken` : null,
+  ].filter(Boolean).join(' · ');
+  const done = [day.itch !== null, day.rash !== null, eaten.length > 0, !!other, shots.length > 0];
+  if (active.length) done.push(takenCount === active.length);
+  const count = done.filter(Boolean).length;
+
+  out.push(h('div', { class: 'progress' },
+    h('div', { class: 'row between' }, h('strong', {}, 'Günün kaydı'), h('strong', {}, `${count} / ${done.length}`)),
+    h('div', { class: 'bars' }, done.map((_, i) => h('span', { class: i < count ? 'full' : '' })))));
+
+  const tile = (cls, icon, title, value, onclick, disabled) => h('button', { class: 'tile ' + cls, disabled, onclick },
+    h('span', { class: 'icon', 'aria-hidden': 'true' }, icon), h('strong', {}, title), h('span', { class: 'value' }, value));
+  const goTab = tab => { state.tab = tab; render(); window.scrollTo(0, 0); };
+  out.push(h('div', { class: 'tiles' },
+    tile('coral', '✋', 'Kaşıntı', day.itch === null ? 'Seç' : `${day.itch} / 10`, () => openCard('itch')),
+    tile('pink', '🔴', 'Döküntü', day.rash === null ? 'Seç' : ['0 · yok', '1 · az', '2 · orta', '3 · yaygın'][day.rash], () => openCard('rash')),
+    tile('amber', '🍽️', 'Yemek', eaten.length ? eaten.join(', ') : 'Ekle', () => openCard('meal')),
+    tile('purple', '🌙', 'Uyku, stres', other || 'Girilmedi', () => openCard('other')),
+    tile('blue', '💊', 'İlaç', active.length ? `${takenCount} / ${active.length} alındı` : 'Liste boş',
+      () => active.length ? openCard('meds') : goTab('meds')),
+    tile('teal', '📷', 'Fotoğraf', shots.length ? 'Çekildi ✓' : state.date === today ? 'Çek' : 'Yok',
+      () => goTab('photos'), state.date !== today)));
+  if (takeAll) out.push(takeAll);
   return out;
 }
+
+function openCard(name) { state.open = name; state.search = ''; render(); window.scrollTo(0, 0); }
 
 function mealCard(meals, foods, settings) {
   const mealId = `${state.date}|${state.meal}`;
@@ -431,7 +463,7 @@ async function render() {
   view.replaceChildren(...nodes);
   document.querySelectorAll('nav button').forEach(b => b.classList.toggle('on', b.dataset.tab === state.tab));
 }
-function go(date) { state.date = date; state.lastTouch = 0; render(); }
+function go(date) { state.date = date; state.open = null; state.lastTouch = 0; render(); }
 
 /* Hazır besinleri ekler ve eskilerine öğün bilgisi yazar. Kullanıcının kendi besinlerine dokunmaz. */
 async function seedFoods() {
@@ -451,7 +483,7 @@ async function start() {
   await seedFoods();
   document.querySelector('nav').addEventListener('click', e => {
     const tab = e.target.dataset.tab;
-    if (tab) { state.tab = tab; render(); window.scrollTo(0, 0); }
+    if (tab) { state.tab = tab; state.open = null; render(); window.scrollTo(0, 0); }
   });
   /* Uygulama açık kalıp gün değiştiyse, "bugün"e bakan ekran yeni güne geçer. Geçmiş bir gün seçiliyse dokunulmaz. */
   let today = isoDate(new Date());
@@ -462,6 +494,7 @@ async function start() {
     today = now;
     if (!wasToday) return;
     state.date = now;
+    state.open = null;
     state.lastTouch = 0;
     if (state.tab === 'today') render();
   });
