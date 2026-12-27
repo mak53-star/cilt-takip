@@ -76,3 +76,6 @@ button.back { margin-bottom:10px; }
 .moods button { display:flex; flex-direction:column; align-items:center; min-height:72px; }
 .moods .face { font-size:28px; }
 button.pill { border-radius:99px; }
+.quick { margin-bottom:8px; }
+.measures { display:grid; grid-template-columns:repeat(3, 1fr); gap:6px; margin:6px 0 4px; }
+.measures button { padding:6px 2px; font-size:14px; }

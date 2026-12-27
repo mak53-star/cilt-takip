@@ -25,8 +25,26 @@ const SEED = [
   ['Salata', 'porsiyon', 1, [], ['ogle', 'aksam']], ['Yoğurt', 'porsiyon', 1, ['fermente'], ['ogle', 'aksam']],
   ['Meyve', 'porsiyon', 1, [], ['ara']], ['Kahve', 'bardak', 1, [], ['ara']],
   ['Bisküvi', 'adet', 3, ['paketli', 'tatli'], ['ara']], ['Çikolata', 'porsiyon', 1, ['paketli', 'tatli'], ['ara']],
+  /* Yeni besinler yalnız sona eklenir: kimlik sıra numarasından gelir. */
+  ...[['Beyaz peynir', 'dilim', 2], ['Kaşar', 'dilim', 2, ['eski_peynir']], ['Bal', 'kaşık', 1, ['tatli']], ['Reçel', 'kaşık', 1, ['tatli']],
+    ['Tereyağı', 'kaşık', 1], ['Simit', 'adet', 1], ['Sucuk', 'dilim', 4, ['sarkuteri']], ['Menemen', 'porsiyon', 1, ['domates']],
+    ['Börek', 'dilim', 1], ['Poğaça', 'adet', 1], ['Tahin pekmez', 'kaşık', 2, ['tatli']], ['Biber', 'adet', 1], ['Süt', 'bardak', 1],
+    ['Mercimek çorbası', 'porsiyon', 1], ['Köfte', 'adet', 4], ['Kuru fasulye', 'porsiyon', 1], ['Döner', 'porsiyon', 1], ['Ayran', 'bardak', 1, ['fermente']],
+    ['Tost', 'adet', 1], ['Lahmacun', 'adet', 2], ['Pide', 'porsiyon', 1], ['Nohut', 'porsiyon', 1], ['Mantı', 'porsiyon', 1], ['Bulgur', 'porsiyon', 1],
+    ['Dolma', 'adet', 4], ['Karnıyarık', 'porsiyon', 1, ['patlican_ispanak_avokado']], ['Turşu', 'porsiyon', 1, ['fermente']], ['Cacık', 'porsiyon', 1, ['fermente']],
+    ['Tatlı', 'porsiyon', 1, ['tatli']], ['Fındık', 'avuç', 1, ['kuruyemis']], ['Kola', 'bardak', 1, ['tatli', 'paketli']], ['Cips', 'porsiyon', 1, ['paketli']],
+    ['Dondurma', 'porsiyon', 1, ['tatli']], ['Kuru meyve', 'avuç', 1, ['kuru_meyve']], ['Gofret', 'adet', 1, ['tatli', 'paketli']], ['Kek', 'dilim', 1, ['tatli']],
+  ].map(([name, unit, qty, tags = []]) => [name, unit, qty, tags]),
 ];
-const SEED_VERSION = 2;
+const SEED_VERSION = 3;
+/* Öğün menüsü, gösterim sırasıyla. İlk MENU_TOP tanesi hemen görünür, kalanı "Tümü" ile. */
+const MENU_TOP = 12;
+const MENU = Object.fromEntries(Object.entries({
+  kahvalti: 'Zeytin,Beyaz peynir,Domates,Salatalık,Yumurta,Ekmek,Çay,Kaşar,Bal,Reçel,Tereyağı,Simit,Sucuk,Menemen,Börek,Poğaça,Tahin pekmez,Biber,Taze lor peyniri,Süt,Zeytinyağı,Ceviz',
+  ogle: 'Salata,Mercimek çorbası,Yoğurt,Tavuk,Pilav,Ekmek,Köfte,Kuru fasulye,Sebze yemeği,Makarna,Döner,Ayran,Tost,Lahmacun,Pide,Nohut,Börek,Mantı,Çorba,Domates,Kırmızı et,Balık,Kuru baklagil,Zeytinyağı',
+  aksam: 'Salata,Pilav,Mercimek çorbası,Tavuk,Köfte,Kuru fasulye,Sebze yemeği,Yoğurt,Ekmek,Makarna,Kırmızı et,Balık,Nohut,Bulgur,Dolma,Mantı,Karnıyarık,Turşu,Cacık,Tatlı,Çorba,Domates,Kuru baklagil,Zeytinyağı',
+  ara: 'Çay,Kahve,Meyve,Bisküvi,Ceviz,Fındık,Çikolata,Kola,Cips,Dondurma,Kuru meyve,Gofret,Kek,Ayran',
+}).map(([meal, names]) => [meal, names.split(',')]));
 
 const RASH = ['Yok', 'Az', 'Orta', 'Yaygın'];
 /* Stres üç düğmeyle girilir; eski 0-10 kayıtları aynı aralıklara düşer. */
@@ -35,11 +53,28 @@ const stressName = v => STRESS[v <= 3 ? 0 : v <= 6 ? 1 : 2][0];
 const ICONS = {
   'Yumurta': '🥚', 'Taze lor peyniri': '🧀', 'Zeytin': '🫒', 'Ekmek': '🍞', 'Salatalık': '🥒', 'Zeytinyağı': '🫗', 'Ceviz': '🌰', 'Çay': '🫖',
   'Domates': '🍅', 'Çorba': '🥣', 'Tavuk': '🍗', 'Kırmızı et': '🥩', 'Balık': '🐟', 'Sebze yemeği': '🥦', 'Kuru baklagil': '🫘', 'Pilav': '🍚',
-  'Makarna': '🍝', 'Salata': '🥗', 'Yoğurt': '🥛', 'Meyve': '🍎', 'Kahve': '☕', 'Bisküvi': '🍪', 'Çikolata': '🍫',
+  'Makarna': '🍝', 'Beyaz peynir': '🧀', 'Kaşar': '🧀', 'Bal': '🍯', 'Reçel': '🍓', 'Tereyağı': '🧈', 'Simit': '🥯', 'Sucuk': '🌭', 'Menemen': '🍳',
+  'Börek': '🥟', 'Poğaça': '🥐', 'Tahin pekmez': '🥄', 'Biber': '🫑', 'Süt': '🥛', 'Mercimek çorbası': '🥣', 'Köfte': '🧆', 'Kuru fasulye': '🫘',
+  'Döner': '🥙', 'Ayran': '🥛', 'Tost': '🥪', 'Lahmacun': '🫓', 'Pide': '🫓', 'Nohut': '🫘', 'Mantı': '🥟', 'Bulgur': '🍚', 'Dolma': '🫑',
+  'Karnıyarık': '🍆', 'Turşu': '🥒', 'Cacık': '🥒', 'Tatlı': '🍰', 'Fındık': '🌰', 'Kola': '🥤', 'Cips': '🍟', 'Dondurma': '🍨', 'Kuru meyve': '🍇',
+  'Gofret': '🍫', 'Kek': '🧁', 'Salata': '🥗', 'Yoğurt': '🥛', 'Meyve': '🍎', 'Kahve': '☕', 'Bisküvi': '🍪', 'Çikolata': '🍫',
 };
 
+/* Sayılamayan besinlerde "az/çok" yerine ölçünün kendisi seçilir. Ortadaki değer varsayılandır.
+   ml ve gram karşılıkları yaklaşık öneridir, doğrulanmadı. */
+const MEASURES = {};
+for (const [names, unit, options, hint] of [
+  ['Çorba,Mercimek çorbası', 'kase', [0.5, 1, 2], '1 kase yaklaşık 250 ml'],
+  ['Çay,Kahve,Süt,Ayran,Kola', 'bardak', [0.5, 1, 2], '1 bardak yaklaşık 200 ml'],
+  ['Yoğurt,Cacık', 'kase', [0.5, 1, 2], '1 kase yaklaşık 200 g'],
+  ['Pilav,Makarna,Bulgur,Mantı', 'kaşık', [3, 6, 10], '1 yemek kaşığı yaklaşık 20-25 g'],
+  ['Sebze yemeği,Kuru fasulye,Kuru baklagil,Nohut,Salata,Menemen', 'tabak', [0.5, 1, 2], '1 tabak yaklaşık 200 g'],
+  ['Tavuk,Kırmızı et,Balık,Döner', 'avuç içi', [0.5, 1, 2], '1 avuç içi yaklaşık 90-100 g'],
+]) for (const name of names.split(',')) MEASURES[name] = { unit, options, hint };
+const amount = n => n === 0.5 ? '½' : String(n).replace('.', ',');
+
 const view = document.getElementById('view');
-const state = { tab: 'today', date: isoDate(new Date()), meal: 'kahvalti', search: '', open: null, region: REGIONS[0], lastTouch: 0 };
+const state = { tab: 'today', date: isoDate(new Date()), meal: 'kahvalti', search: '', all: false, open: null, region: REGIONS[0], lastTouch: 0 };
 
 /* ---------- yardımcılar ---------- */
 function h(tag, props, ...children) {
@@ -105,7 +140,7 @@ async function renderToday() {
     const diff = value === null || before === null ? null : value - before;
     const trend = diff === null ? null : diff === 0 ? 'dünle aynı' : `dünden ${Math.abs(diff)} ${diff > 0 ? 'fazla' : 'az'}`;
     return h('div', {},
-      h('div', { class: 'hero ' + color }, h('div', {}, title), h('div', { class: 'big' }, value === null ? '–' : String(value)),
+      h('div', { class: 'hero ' + color }, h('div', {}, title), value === null ? null : h('div', { class: 'big' }, String(value)),
         h('div', {}, value === null ? 'Aşağıdan seç' : [word(value), trend].filter(Boolean).join(' · '))),
       h('div', { class: 'card' },
         h('div', { class: 'scale ' + cls }, Array.from({ length: max + 1 }, (_, i) => h('button', {
@@ -209,7 +244,7 @@ async function renderToday() {
   return out;
 }
 
-function openCard(name) { state.open = name; state.search = ''; render(); window.scrollTo(0, 0); }
+function openCard(name) { state.open = name; state.search = ''; state.all = false; render(); window.scrollTo(0, 0); }
 
 /* Dönen tekerlek. Yalnız kullanıcı dokunduysa kaydeder; ilk konumlandırma kayıt sayılmaz. */
 function sleepWheel(value) {
@@ -254,6 +289,8 @@ function mealCard(meals, foods, settings) {
   const add = (base, incoming) => {
     const items = base.map(i => ({ ...i }));
     for (const inc of incoming) {
+      /* Ölçülü besine tekrar dokunmak miktarı katlamaz: miktar düğmelerinden seçilir. */
+      if (MEASURES[inc.name] && items.some(i => i.name === inc.name)) continue;
       const same = items.find(i => i.name === inc.name && i.unit === inc.unit);
       if (same) same.qty += inc.qty; else items.push({ ...inc });
     }
@@ -262,7 +299,7 @@ function mealCard(meals, foods, settings) {
 
   const yesterday = meals.find(m => m.id === `${addDays(state.date, -1)}|${state.meal}`);
   /* Düğmeler gizlenmez, pasifleşir: seçim yaparken alttaki liste yerinden oynamaz. */
-  const quick = h('div', { class: 'row' },
+  const quick = h('div', { class: 'row quick' },
     usual ? h('button', { class: 'primary grow', disabled: meal.items.length > 0, onclick: () => write(usual) }, 'Her zamanki') : null,
     yesterday ? h('button', { class: 'grow', disabled: meal.items.length > 0, onclick: () => write(yesterday.items) }, 'Dünkü gibi') : null);
   const saveUsual = meal.items.length ? h('button', { onclick: async () => {
@@ -274,36 +311,55 @@ function mealCard(meals, foods, settings) {
   } }, 'Bunu "her zamanki" yap') : null;
 
   const list = meal.items.map((it, idx) => {
+    const set = qty => write(meal.items.map((x, i) => i === idx ? { ...x, qty } : x).filter(x => x.qty > 0));
+    const measure = MEASURES[it.name];
+    /* Eski "porsiyon" kayıtları − / + ile düzenlenmeye devam eder. */
+    if (measure && measure.unit === it.unit) {
+      return h('div', { class: 'item' },
+        h('div', { class: 'row between' }, h('strong', {}, it.name),
+          h('button', { class: 'small', 'aria-label': it.name + ' çıkar', onclick: () => set(0) }, '×')),
+        h('div', { class: 'measures' }, measure.options.map(n => h('button', {
+          class: it.qty === n ? 'on' : '', 'aria-pressed': String(it.qty === n), onclick: () => set(n),
+        }, `${amount(n)} ${it.unit}`))),
+        h('div', { class: 'muted' }, measure.hint));
+    }
     const step = it.unit === 'gram' ? 10 : 1;
-    const change = delta => write(meal.items.map((x, i) => i === idx ? { ...x, qty: x.qty + delta } : x).filter(x => x.qty > 0));
     return h('div', { class: 'item row between' },
-      h('div', { class: 'grow' }, h('div', {}, it.name), h('div', { class: 'muted' }, `${it.qty} ${it.unit}`)),
-      h('button', { class: 'small', 'aria-label': it.name + ' azalt', onclick: () => change(-step) }, '−'),
-      h('button', { class: 'small', 'aria-label': it.name + ' artır', onclick: () => change(step) }, '+'));
+      h('div', { class: 'grow' }, h('div', {}, it.name), h('div', { class: 'muted' }, `${amount(it.qty)} ${it.unit}`)),
+      h('button', { class: 'small', 'aria-label': it.name + ' azalt', onclick: () => set(it.qty - step) }, '−'),
+      h('button', { class: 'small', 'aria-label': it.name + ' artır', onclick: () => set(it.qty + step) }, '+'));
   });
 
   /* Sıra: bu öğünde en sık yenen üstte. Açık olan kayıt sayılmaz, yoksa dokundukça düğmeler yer değiştirir. */
   const used = {};
   for (const m of meals) if (m.type === state.meal && m.id !== mealId) for (const i of m.items) used[i.name] = (used[i.name] || 0) + 1;
-  const sorted = [...foods].sort((a, b) => (used[b.name] || 0) - (used[a.name] || 0) || a.name.localeCompare(b.name, 'tr'));
+  /* Menüde olmayan (kullanıcının eklediği) besin en öne gelir. */
+  const rank = f => MENU[state.meal].indexOf(f.name);
+  const sorted = [...foods].sort((a, b) => (used[b.name] || 0) - (used[a.name] || 0) || rank(a) - rank(b) || a.name.localeCompare(b.name, 'tr'));
   const inMeal = f => !f.meals || f.meals.includes(state.meal);
   const lower = t => t.trim().toLocaleLowerCase('tr');
 
   const pick = async f => {
     if (!inMeal(f)) await DB.put('foods', { ...f, meals: [...f.meals, state.meal] });
     state.search = '';
-    await write(add(meal.items, [{ name: f.name, unit: f.unit, qty: f.qty, tags: f.tags }]));
+    const measure = MEASURES[f.name];
+    await write(add(meal.items, [{ name: f.name, unit: measure ? measure.unit : f.unit, qty: measure ? measure.options[1] : f.qty, tags: f.tags }]));
   };
   const chips = h('div', { class: 'foods' });
+  const more = h('button', { class: 'wide', onclick: () => { state.all = !state.all; showChips(); } });
   /* Arama tüm besinlerde yapılır. Yalnız düğmeler yenilenir: klavye kapanmaz. */
   const showChips = () => {
     const q = lower(state.search);
-    const shown = sorted.filter(f => q ? lower(f.name).includes(q) : inMeal(f));
+    const mine = sorted.filter(inMeal);
+    const chosen = f => meal.items.some(i => i.name === f.name);
+    const shown = q ? sorted.filter(f => lower(f.name).includes(q)) : state.all ? mine : mine.filter((f, i) => i < MENU_TOP || chosen(f));
     chips.replaceChildren(...shown.map(f => {
-      const got = meal.items.find(i => i.name === f.name && i.unit === f.unit);
+      const got = meal.items.find(i => i.name === f.name && (MEASURES[f.name] || i.unit === f.unit));
       return h('button', { class: got ? 'on' : '', 'aria-pressed': String(!!got), onclick: () => pick(f) },
-        h('span', { class: 'icon', 'aria-hidden': 'true' }, ICONS[f.name] || '🍴'), h('span', {}, got ? `✓ ${f.name} (${got.qty})` : f.name));
+        h('span', { class: 'icon', 'aria-hidden': 'true' }, ICONS[f.name] || '🍴'), h('span', {}, got ? `✓ ${f.name} (${amount(got.qty)})` : f.name));
     }));
+    more.hidden = !!q || mine.length <= MENU_TOP;
+    more.textContent = state.all ? 'Daha az göster' : `Tümünü göster (${mine.length})`;
     if (q && !shown.length) chips.append(h('button', { onclick: () => {
       name.value = state.search.trim();
       newFood.open = true;
@@ -341,8 +397,8 @@ function mealCard(meals, foods, settings) {
       h('div', {}, meal.items.length ? `${meal.items.length} besin seçildi` : 'Yediklerine dokun')),
     h('div', { class: 'card' },
       h('div', { class: 'scale four' }, Object.entries(MEALS).map(([k, label]) =>
-        h('button', { class: state.meal === k ? 'on' : '', onclick: () => { state.meal = k; state.search = ''; render(); } }, label))),
-      h('p', {}), quick, search, chips, h('div', { class: 'muted' }, 'Tekrar dokunmak miktarı artırır.'), list, saveUsual, newFood),
+        h('button', { class: state.meal === k ? 'on' : '', onclick: () => { state.meal = k; state.search = ''; state.all = false; render(); } }, label))),
+      h('p', {}), quick, search, chips, more, h('div', { class: 'muted' }, 'Miktarı aşağıdan seç.'), list, saveUsual, newFood),
     h('button', { class: 'primary wide', onclick: () => openCard(null) }, 'Tamam'));
 }
 
@@ -533,11 +589,12 @@ async function seedFoods() {
   const settings = (await DB.get('settings', 'main')) || { id: 'main', usual: {} };
   if (settings.seedVersion === SEED_VERSION) return;
   const foods = await DB.all('foods');
-  for (const [i, [name, unit, qty, tags, meals]] of SEED.entries()) {
+  for (const [i, [name, unit, qty, tags]] of SEED.entries()) {
     const id = 'seed' + i;
-    const old = foods.find(f => f.id === id || f.name.toLocaleLowerCase('tr') === name.toLocaleLowerCase('tr'));
+    const meals = Object.keys(MENU).filter(k => MENU[k].includes(name));
+    const old = foods.find(f => f.id === id) || foods.find(f => f.name.toLocaleLowerCase('tr') === name.toLocaleLowerCase('tr'));
     if (!old) await DB.put('foods', { id, name, unit, qty, tags, meals });
-    else if (old.id === id && !old.meals) await DB.put('foods', { ...old, meals });
+    else if (old.meals) await DB.put('foods', { ...old, meals: [...new Set([...old.meals, ...meals])] });
   }
   await DB.put('settings', { ...settings, seedVersion: SEED_VERSION });
 }
