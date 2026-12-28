@@ -74,7 +74,7 @@ for (const [names, unit, options, hint] of [
 const amount = n => n === 0.5 ? '½' : String(n).replace('.', ',');
 
 const view = document.getElementById('view');
-const state = { tab: 'today', date: isoDate(new Date()), meal: 'kahvalti', search: '', all: false, open: null, region: REGIONS[0], lastTouch: 0 };
+const state = { tab: 'today', date: isoDate(new Date()), meal: 'kahvalti', search: '', all: false, aydinlatmaRead: null, open: null, region: REGIONS[0], lastTouch: 0 };
 
 /* ---------- yardımcılar ---------- */
 function h(tag, props, ...children) {
@@ -518,8 +518,9 @@ function download(file, fileName) {
   setTimeout(() => URL.revokeObjectURL(url), 10000);
 }
 
-async function doExport() {
-  const backup = await DB.exportAll();
+async function doExport(password) {
+  if (password.length < 8) { flash('Parola en az 8 karakter olmalı'); return; }
+  const backup = await sealBackup(await DB.exportAll(), password);
   const fileName = `cilt-takip-yedek-${isoDate(new Date())}.json`;
   const file = new File([JSON.stringify(backup)], fileName, { type: 'application/json' });
   if (navigator.canShare && navigator.canShare({ files: [file] })) {
@@ -537,14 +538,22 @@ async function doExport() {
   render();
 }
 
-async function renderBackup() {
-  const s = await DB.get('settings', 'main');
+/* Yedek al, yükle, sil. Rıza ekranında da kullanılır. */
+function backupCards(lastBackup) {
+  const pass = () => h('input', { type: 'password', autocomplete: 'off', maxLength: 100 });
+  const exportPass = pass();
+  const importPass = pass();
   const file = h('input', { type: 'file', accept: '.json,application/json', onchange: async e => {
     const f = e.target.files[0];
     if (!f) return;
     if (!confirm('Bu telefondaki kayıtların tamamı yedekteki ile değişecek. Devam edilsin mi?')) { e.target.value = ''; return; }
     try {
-      await DB.importAll(JSON.parse(await f.text()));
+      const data = await openBackup(JSON.parse(await f.text()), importPass.value);
+      /* Bu telefonda verilen rıza, yedektekiyle değişmez. */
+      const consent = await DB.get('settings', 'consent');
+      await DB.importAll(data);
+      if (consent) await DB.put('settings', consent);
+      else await DB.del('settings', 'consent');
       await seedFoods();
       flash('Yedek yüklendi');
     } catch (err) { alert('Yüklenemedi: ' + err.message); }
@@ -553,16 +562,34 @@ async function renderBackup() {
   return [
     card('Yedek al',
       h('p', {}, 'Kayıtların yalnız bu telefonda durur. Haftada bir yedek al.'),
-      h('p', { class: 'muted' }, s && s.lastBackup ? 'Son yedek: ' + niceDate(s.lastBackup) : 'Henüz yedek alınmadı.'),
-      h('p', { class: 'muted' }, 'Yedek dosyasında fotoğrafların ve sağlık bilgin var; kimseyle paylaşma.'),
-      h('button', { class: 'primary', onclick: doExport }, 'Yedeği dışarı al')),
-    card('Yedekten yükle', h('label', { class: 'filebtn' }, 'Yedek dosyası seç', file)),
+      h('p', { class: 'muted' }, lastBackup ? 'Son yedek: ' + niceDate(lastBackup) : ''),
+      h('label', { class: 'field' }, 'Yedek parolası (en az 8 karakter)', exportPass),
+      h('p', { class: 'muted' }, 'Parolayı unutursan yedek açılamaz.'),
+      h('button', { class: 'primary', onclick: () => doExport(exportPass.value) }, 'Yedeği dışarı al')),
+    card('Yedekten yükle', h('label', { class: 'field' }, 'Yedeğin parolası', importPass), h('label', { class: 'filebtn' }, 'Yedek dosyası seç', file)),
     card('Her şeyi sil', h('button', { onclick: async () => {
       if (!confirm('Tüm kayıtlar ve fotoğraflar silinecek. Geri alınamaz. Emin misin?')) return;
       await DB.wipe();
+      state.aydinlatmaRead = null;
       await seedFoods();
       render();
     } }, 'Tüm verimi sil')),
+  ];
+}
+
+async function renderBackup() {
+  const s = await DB.get('settings', 'main');
+  return [
+    card('Gizlilik ve başvuru',
+      h('details', {}, h('summary', {}, 'Aydınlatma Metni'), aydinlatmaNodes()),
+      h('p', {}, 'Başvuru ve sorular: ', h('a', { href: 'mailto:' + KVKK_MAIL }, KVKK_MAIL)),
+      h('button', { onclick: async () => {
+        if (!confirm('Rızanı geri alırsan yeni kayıt giremezsin. Kayıtların silinmez. Devam edilsin mi?')) return;
+        await DB.put('settings', { ...(await DB.get('settings', 'consent')), withdrawnAt: new Date().toISOString() });
+        state.aydinlatmaRead = null;
+        render();
+      } }, 'Açık rızamı geri al')),
+    ...backupCards(s && s.lastBackup),
     card(null, h('p', { class: 'muted' }, 'Bu uygulama doktorluk yapmaz. Nefes darlığı veya dudak, dil, boğaz şişmesinde 112\'yi ara.')),
   ];
 }
@@ -570,15 +597,18 @@ async function renderBackup() {
 /* ---------- gezinme ---------- */
 const TABS = {
   today: ['Bugün', renderToday], photos: ['Fotoğraf', renderPhotos], meds: ['İlaçlar', renderMeds],
-  history: ['Geçmiş', renderHistory], backup: ['Yedek', renderBackup],
+  history: ['Geçmiş', renderHistory], backup: ['Ayarlar', renderBackup],
 };
 let renderSeq = 0;
 async function render() {
   const seq = ++renderSeq;
-  const [title, fn] = TABS[state.tab];
+  /* Aydınlatma ve açık rıza olmadan hiçbir ekran açılmaz. */
+  const ok = consentOk(await DB.get('settings', 'consent'));
+  const [title, fn] = ok ? TABS[state.tab] : ['Cilt Takip', renderGate];
   const nodes = await fn();
   if (seq !== renderSeq) return;
   document.getElementById('title').textContent = title;
+  document.querySelector('nav').hidden = !ok;
   view.replaceChildren(...nodes);
   document.querySelectorAll('nav button').forEach(b => b.classList.toggle('on', b.dataset.tab === state.tab));
 }
