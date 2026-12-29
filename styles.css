@@ -80,3 +80,5 @@ button.pill { border-radius:99px; }
 .measures { display:grid; grid-template-columns:repeat(3, 1fr); gap:6px; margin:6px 0 4px; }
 .measures button { padding:6px 2px; font-size:14px; }
 nav[hidden] { display:none; }
+/* 16px altı yazı kutusunda iPhone ekranı büyütür ve geri küçültmez. */
+input, select, textarea, label.field > input, label.field > select { font-size:16px; }
