@@ -460,16 +460,49 @@ async function renderPhotos() {
 }
 
 /* ---------- İlaçlar ---------- */
+/* İlaç adı listesi uygulamanın içindedir; yazılan hiçbir şey dışarı gönderilmez. */
+const plain = t => t.toLocaleLowerCase('tr').replace(/[çğışöü]/g, c => ({ ç: 'c', ğ: 'g', ı: 'i', ş: 's', ö: 'o', ü: 'u' })[c]);
+let drugList = null;
+async function loadDrugs() {
+  if (!drugList) {
+    const res = await fetch('ilaclar.json');
+    if (!res.ok) throw new Error('İlaç listesi yüklenemedi');
+    drugList = (await res.json()).ilaclar.map(([name]) => ({ name, key: plain(name) }));
+  }
+  return drugList;
+}
+/* En az 3 harf. Yazılan her kelime geçmeli; adı böyle başlayanlar önce gelir. */
+function findDrugs(list, query) {
+  const q = plain(query.trim());
+  if (q.length < 3) return [];
+  const words = q.split(/\s+/);
+  const hits = list.filter(d => words.every(w => d.key.includes(w)));
+  return hits.sort((a, b) => Number(b.key.startsWith(words[0])) - Number(a.key.startsWith(words[0])));
+}
+
 async function renderMeds() {
   const meds = await DB.all('meds');
   const input = props => h('input', { type: 'text', maxLength: 80, ...props });
-  const name = input({});
+  const matches = h('div', { class: 'matches' });
+  let typed = '';
+  const name = input({ placeholder: '3 harf yaz', autocomplete: 'off', oninput: async () => {
+    typed = name.value;
+    let list;
+    try { list = await loadDrugs(); }
+    catch { matches.replaceChildren(h('p', { class: 'muted' }, 'Liste açılamadı. Adı elle yazabilirsin.')); return; }
+    if (typed !== name.value) return;
+    const hits = findDrugs(list, typed);
+    matches.replaceChildren(...hits.slice(0, 20).map(d => h('button', { onclick: () => { name.value = d.name; matches.replaceChildren(); } }, d.name)));
+    if (hits.length > 20) matches.append(h('p', { class: 'muted' }, `${hits.length} sonuç var; yazmaya devam et.`));
+    if (!hits.length && typed.trim().length >= 3) matches.append(h('p', { class: 'muted' }, 'Listede yok. Yazdığın gibi ekleyebilirsin.'));
+  } });
   const dose = input({ placeholder: 'doktorun yazdığı gibi' });
   const when = input({ placeholder: 'örnek: sabah, tok' });
   const start = input({ type: 'date', value: isoDate(new Date()) });
   const end = input({ type: 'date' });
   const out = [card('Ekle',
-    h('label', { class: 'field' }, 'İlaç / takviye adı', name), h('label', { class: 'field' }, 'Doz', dose),
+    h('label', { class: 'field' }, 'İlaç / takviye adı', name), matches,
+    h('label', { class: 'field' }, 'Doz', dose),
     h('label', { class: 'field' }, 'Ne zaman', when), h('label', { class: 'field' }, 'Başlangıç', start),
     h('label', { class: 'field' }, 'Bitiş (yoksa boş)', end),
     h('button', { class: 'primary', onclick: async () => {
