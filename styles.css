@@ -87,3 +87,6 @@ input, select, textarea, label.field > input, label.field > select { font-size:1
 .scanner video { flex:1; min-height:0; width:100%; object-fit:cover; background:#000; border-radius:14px; }
 .scanner p { margin:0; text-align:center; }
 .scanner .filebtn { margin-top:auto; flex-shrink:0; }
+/* iPhone tarih kutusu kendi genişliğini dayatıp karttan taşıyor. */
+input[type=date] { -webkit-appearance:none; appearance:none; display:block; box-sizing:border-box; min-width:0; max-width:100%; min-height:44px; }
+input[type=date]::-webkit-date-and-time-value { text-align:left; min-height:1.4em; }
