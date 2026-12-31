@@ -467,7 +467,7 @@ async function loadDrugs() {
   if (!drugList) {
     const res = await fetch('ilaclar.json');
     if (!res.ok) throw new Error('İlaç listesi yüklenemedi');
-    drugList = (await res.json()).ilaclar.map(([name]) => ({ name, key: plain(name) }));
+    drugList = (await res.json()).ilaclar.map(([name, code]) => ({ name, code, key: plain(name) }));
   }
   return drugList;
 }
@@ -496,12 +496,22 @@ async function renderMeds() {
     if (hits.length > 20) matches.append(h('p', { class: 'muted' }, `${hits.length} sonuç var; yazmaya devam et.`));
     if (!hits.length && typed.trim().length >= 3) matches.append(h('p', { class: 'muted' }, 'Listede yok. Yazdığın gibi ekleyebilirsin.'));
   } });
+  const note = text => matches.replaceChildren(h('p', { class: 'muted' }, text));
+  const scanButton = h('button', { class: 'wide', onclick: () => openScanner(async code => {
+    let list;
+    try { list = await loadDrugs(); }
+    catch { note('Liste açılamadı. Adı elle yazabilirsin.'); return; }
+    const hit = list.find(d => d.code === code);
+    if (!hit) { note(`Okunan kod (${code}) listede yok. Adı elle yazabilirsin.`); return; }
+    name.value = hit.name;
+    note('Kutudan okundu. Adı kontrol et, sonra "Listeye ekle".');
+  }) }, '📷 Kutuyu okut');
   const dose = input({ placeholder: 'doktorun yazdığı gibi' });
   const when = input({ placeholder: 'örnek: sabah, tok' });
   const start = input({ type: 'date', value: isoDate(new Date()) });
   const end = input({ type: 'date' });
   const out = [card('Ekle',
-    h('label', { class: 'field' }, 'İlaç / takviye adı', name), matches,
+    h('label', { class: 'field' }, 'İlaç / takviye adı', name), matches, scanButton,
     h('label', { class: 'field' }, 'Doz', dose),
     h('label', { class: 'field' }, 'Ne zaman', when), h('label', { class: 'field' }, 'Başlangıç', start),
     h('label', { class: 'field' }, 'Bitiş (yoksa boş)', end),
