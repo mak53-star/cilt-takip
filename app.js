@@ -419,31 +419,84 @@ function shrink(file) {
   });
 }
 
+/* JPEG içindeki çekim zamanı (EXIF DateTimeOriginal). Bulunamazsa null.
+   Küçültme bu bilgiyi sildiği için küçültmeden önce okunur; konum gibi diğer alanlar okunmaz. */
+async function takenTime(file) {
+  try {
+    const v = new DataView(await file.slice(0, 262144).arrayBuffer());
+    if (v.getUint16(0) !== 0xffd8) return null;
+    let p = 2;
+    while (v.getUint16(p) !== 0xffe1 || v.getUint32(p + 4) !== 0x45786966) {
+      if (v.getUint16(p) === 0xffda) return null;
+      p += 2 + v.getUint16(p + 2);
+    }
+    const tiff = p + 10;
+    const le = v.getUint16(tiff) === 0x4949;
+    const u16 = o => v.getUint16(tiff + o, le);
+    const u32 = o => v.getUint32(tiff + o, le);
+    const find = (ifd, tag) => {
+      for (let i = 0; i < u16(ifd); i++) if (u16(ifd + 2 + i * 12) === tag) return ifd + 2 + i * 12;
+      return null;
+    };
+    const sub = find(u32(4), 0x8769);
+    const entry = sub === null ? null : find(u32(sub + 8), 0x9003);
+    if (entry === null) return null;
+    let text = '';
+    for (let i = 0; i < 19; i++) text += String.fromCharCode(v.getUint8(tiff + u32(entry + 8) + i));
+    const m = text.match(/^(\d{4}):(\d\d):(\d\d) (\d\d):(\d\d):(\d\d)$/);
+    if (!m) return null;
+    const d = new Date(+m[1], m[2] - 1, +m[3], +m[4], +m[5], +m[6]);
+    return d.getFullYear() > 2000 && d <= new Date() ? d : null;
+  } catch { return null; } // bozuk ya da kesik bilgi
+}
+const clock = d => d.toLocaleTimeString('tr-TR', { hour: '2-digit', minute: '2-digit' });
+/* Çekim saatine göre günün bölümü. */
+const dayPart = d => { const h = d.getHours(); return h >= 5 && h < 12 ? 'Sabah' : h >= 12 && h < 17 ? 'Öğle' : h >= 17 && h < 23 ? 'Akşam' : 'Gece'; };
+const shotTime = p => dayPart(new Date(p.takenAt)) + ' ' + clock(new Date(p.takenAt));
+
 async function renderPhotos() {
   const all = (await DB.all('photos')).filter(p => p.region === state.region).sort((a, b) => a.takenAt.localeCompare(b.takenAt));
   const region = h('select', { onchange: e => { state.region = e.target.value; render(); } },
     REGIONS.map(r => h('option', { value: r, selected: r === state.region }, r)));
+  /* Çekim zamanı fotoğraftan okunamazsa kullanıcıya sorulur. */
+  const ask = h('div', {});
+  const save = async (data, taken) => {
+    await DB.put('photos', { id: uid(), date: isoDate(taken), takenAt: taken.toISOString(), region: state.region, data });
+    flash('Kaydedildi: ' + niceDate(isoDate(taken)) + ' ' + clock(taken));
+    render();
+  };
+  const localValue = d => `${isoDate(d)}T${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`;
   const file = h('input', { type: 'file', accept: 'image/*', onchange: async e => {
     const f = e.target.files[0];
+    e.target.value = '';
     if (!f) return;
+    ask.replaceChildren();
     try {
+      const taken = await takenTime(f);
       const data = await shrink(f);
-      await DB.put('photos', { id: uid(), date: isoDate(new Date()), takenAt: new Date().toISOString(), region: state.region, data });
-      flash('Fotoğraf kaydedildi');
-      render();
+      if (taken) { await save(data, taken); return; }
+      const when = h('input', { type: 'datetime-local', value: localValue(new Date()), max: localValue(new Date()) });
+      ask.replaceChildren(
+        h('label', { class: 'field' }, 'Çekim zamanı okunamadı. Ne zaman çektin?', when),
+        h('button', { class: 'primary', onclick: async () => {
+          const d = new Date(when.value);
+          if (!when.value || d > new Date()) { flash('Geçerli bir tarih ve saat seç'); return; }
+          await save(data, d);
+        } }, 'Fotoğrafı kaydet'));
     } catch (err) { flash(err.message); }
   } });
   const last = all[all.length - 1];
   const out = [card('Yeni fotoğraf',
     h('label', { class: 'field' }, 'Bölge', region),
     h('p', { class: 'muted' }, 'Aynı saat, aynı ışık, aynı mesafe. Yüzün görünmesin.' + (last ? ' Aşağıdaki son fotoğrafın açısından çek.' : '')),
-    h('label', { class: 'filebtn' }, 'Fotoğraf çek veya seç', file))];
+    h('label', { class: 'filebtn' }, 'Fotoğraf çek veya seç', file), ask)];
 
   if (all.length) {
     const pick = (p, onPick) => h('select', { onchange: e => onPick(all[Number(e.target.value)]) },
       all.map((x, i) => h('option', { value: i, selected: x === p },
-        niceDate(x.date) + ' ' + new Date(x.takenAt).toLocaleTimeString('tr-TR', { hour: '2-digit', minute: '2-digit' }))));
+        niceDate(x.date) + ' · ' + shotTime(x))));
     const side = initial => {
+      const part = h('strong', {}, shotTime(initial));
       const img = h('img', { class: 'photo', src: initial.data, alt: state.region + ' fotoğrafı' });
       let current = initial;
       const remove = h('button', { onclick: async () => {
@@ -451,7 +504,7 @@ async function renderPhotos() {
         await DB.del('photos', current.id);
         render();
       } }, 'Sil');
-      return h('div', {}, pick(initial, p => { current = p; img.src = p.data; }), img, remove);
+      return h('div', {}, pick(initial, p => { current = p; img.src = p.data; part.textContent = shotTime(p); }), part, img, remove);
     };
     out.push(card(all.length > 1 ? 'Karşılaştır (ilk ve son)' : 'Son fotoğraf',
       h('div', { class: all.length > 1 ? 'compare' : '' }, all.length > 1 ? side(all[0]) : null, side(last))));
