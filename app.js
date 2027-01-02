@@ -10,7 +10,15 @@ const TAGS = {
 const MEALS = { kahvalti: 'Kahvaltı', ogle: 'Öğle', aksam: 'Akşam', ara: 'Atıştırma' };
 const FLAGS = { antihist: 'Antihistaminik aldım', krem: 'Krem sürdüm', hayvan: 'Hayvanla temas', hasta: 'Hastayım', kozmetik: 'Yeni kozmetik / deterjan' };
 const UNITS = ['adet', 'dilim', 'kaşık', 'porsiyon', 'bardak', 'avuç', 'gram'];
-const REGIONS = ['Göğüs', 'Boyun', 'Sol dirsek', 'Sağ dirsek', 'Yüz dışı diğer'];
+/* Eski kayıtlar adla eşleşir: var olan adlar değiştirilmez. */
+const sides = names => names.flatMap(n => ['Sol ' + n, 'Sağ ' + n]);
+const REGION_GROUPS = [
+  ['Gövde', ['Göğüs', 'Boyun', 'Ense', 'Karın', 'Sırt', 'Bel', 'Kalça']],
+  ['Kollar', sides(['omuz', 'üst kol', 'dirsek', 'ön kol', 'el bileği', 'el'])],
+  ['Bacaklar', sides(['uyluk', 'diz', 'diz arkası', 'baldır', 'ayak bileği', 'ayak'])],
+  ['Diğer', ['Yüz dışı diğer']],
+];
+const REGIONS = REGION_GROUPS.flatMap(([, list]) => list);
 /* [ad, birim, miktar, etiketler, öğünler]. İlk 8 satırın sırası değişmez: kimlikleri seed0-seed7. */
 const SEED = [
   ['Yumurta', 'adet', 2, [], ['kahvalti']], ['Taze lor peyniri', 'kaşık', 3, [], ['kahvalti']], ['Zeytin', 'adet', 6, [], ['kahvalti']],
@@ -290,7 +298,7 @@ function mealCard(meals, foods, settings) {
     const items = base.map(i => ({ ...i }));
     for (const inc of incoming) {
       /* Ölçülü besine tekrar dokunmak miktarı katlamaz: miktar düğmelerinden seçilir. */
-      if (MEASURES[inc.name] && items.some(i => i.name === inc.name)) continue;
+      if (MEASURES[inc.name] && MEASURES[inc.name].unit === inc.unit && items.some(i => i.name === inc.name)) continue;
       const same = items.find(i => i.name === inc.name && i.unit === inc.unit);
       if (same) same.qty += inc.qty; else items.push({ ...inc });
     }
@@ -325,7 +333,7 @@ function mealCard(meals, foods, settings) {
     }
     const step = it.unit === 'gram' ? 10 : 1;
     return h('div', { class: 'item row between' },
-      h('div', { class: 'grow' }, h('div', {}, it.name), h('div', { class: 'muted' }, `${amount(it.qty)} ${it.unit}`)),
+      h('div', { class: 'grow' }, h('div', {}, it.name), h('div', { class: 'muted' }, `${amount(it.qty)} ${it.unit}` + kcalText(it))),
       h('button', { class: 'small', 'aria-label': it.name + ' azalt', onclick: () => set(it.qty - step) }, '−'),
       h('button', { class: 'small', 'aria-label': it.name + ' artır', onclick: () => set(it.qty + step) }, '+'));
   });
@@ -398,17 +406,17 @@ function mealCard(meals, foods, settings) {
     h('div', { class: 'card' },
       h('div', { class: 'scale four' }, Object.entries(MEALS).map(([k, label]) =>
         h('button', { class: state.meal === k ? 'on' : '', onclick: () => { state.meal = k; state.search = ''; state.all = false; render(); } }, label))),
-      h('p', {}), quick, search, chips, more, h('div', { class: 'muted' }, 'Miktarı aşağıdan seç.'), list, saveUsual, newFood),
+      h('p', {}), plateBox(mealId, items => write(add(meal.items, items))), quick, search, chips, more, h('div', { class: 'muted' }, 'Miktarı aşağıdan seç.'), list, saveUsual, newFood),
     h('button', { class: 'primary wide', onclick: () => openCard(null) }, 'Tamam'));
 }
 
 /* ---------- Fotoğraf ---------- */
-function shrink(file) {
+function shrink(file, max = 1280) {
   return new Promise((resolve, reject) => {
     const url = URL.createObjectURL(file);
     const img = new Image();
     img.onload = () => {
-      const scale = Math.min(1, 1280 / Math.max(img.width, img.height));
+      const scale = Math.min(1, max / Math.max(img.width, img.height));
       const c = h('canvas', { width: Math.round(img.width * scale), height: Math.round(img.height * scale) });
       c.getContext('2d').drawImage(img, 0, 0, c.width, c.height);
       URL.revokeObjectURL(url);
@@ -457,7 +465,7 @@ const shotTime = p => dayPart(new Date(p.takenAt)) + ' ' + clock(new Date(p.take
 async function renderPhotos() {
   const all = (await DB.all('photos')).filter(p => p.region === state.region).sort((a, b) => a.takenAt.localeCompare(b.takenAt));
   const region = h('select', { onchange: e => { state.region = e.target.value; render(); } },
-    REGIONS.map(r => h('option', { value: r, selected: r === state.region }, r)));
+    REGION_GROUPS.map(([label, list]) => h('optgroup', { label }, list.map(r => h('option', { value: r, selected: r === state.region }, r)))));
   /* Çekim zamanı fotoğraftan okunamazsa kullanıcıya sorulur. */
   const ask = h('div', {});
   const save = async (data, taken) => {

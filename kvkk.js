@@ -17,7 +17,7 @@ const AYDINLATMA = [
     'IP adresi, tarayıcı ve cihaz bilgisi: sayfanın size ulaştırılması ve güvenlik için (meşru menfaat, m.5).',
   ]],
   ['Saklama süresi', ['Kayıtlarınız siz silene kadar saklanır. Sunucu kayıtlarının süresini barındırma sağlayıcısı belirler.']],
-  ['Verileriniz nerede durur', ['Sağlık kayıtlarınız ve fotoğraflarınız yalnız telefonunuzda saklanır; bize gönderilmez. Tarayıcı verisi silinirse kayıtlar gider.']],
+  ['Verileriniz nerede durur', ['Sağlık kayıtlarınız ve cilt fotoğraflarınız yalnız telefonunuzda saklanır; bize gönderilmez. Tabak analizi kullanırsanız yalnız o yemek fotoğrafı, ayrı metin ve rıza ile gönderilir. Tarayıcı verisi silinirse kayıtlar gider.']],
   ['Toplama yöntemi', ['Uygulamaya sizin girdiğiniz bilgiler, seçtiğiniz ya da çektiğiniz fotoğraflar ve sayfa açılırken otomatik oluşan sunucu kayıtları.']],
   ['Aktarım', [
     'Uygulama sayfası GitHub, Inc. (GitHub Pages, ABD) üzerinde barındırılır; yalnız IP ve cihaz bilgisi bu şirkete ulaşır.',
